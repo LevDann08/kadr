@@ -7,6 +7,7 @@ struct CameraView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var reviewedShot: Shot?
+    @State private var isShowingDiagnostics = false
 
     var body: some View {
         ZStack {
@@ -25,6 +26,7 @@ struct CameraView: View {
             }
         }
         .fullScreenCover(item: $reviewedShot) { ShotReviewView(shot: $0) }
+        .sheet(isPresented: $isShowingDiagnostics) { DiagnosticsView() }
     }
 
     @ViewBuilder
@@ -54,7 +56,12 @@ struct CameraView: View {
             RecordingBadge(start: model.recordingStart)
             ViewfinderView(model: model)
                 .frame(maxHeight: .infinity)
-            PresetPicker(selected: model.preset, isLocked: model.isRecording) { model.select($0) }
+            PresetPicker(
+                selected: model.preset,
+                isLocked: model.isRecording,
+                onSelect: { preset in Task { await model.select(preset) } },
+                onHintHold: { isShowingDiagnostics = true }
+            )
             controls
             ModePicker(selected: model.mode) { mode in
                 Task { await model.select(mode) }
@@ -75,7 +82,7 @@ struct CameraView: View {
 
     private var controls: some View {
         HStack {
-            ThumbnailButton(shot: model.lastShot) { reviewedShot = model.lastShot }
+            ThumbnailButton(shot: model.lastShot, isDeveloping: model.isDeveloping) { reviewedShot = model.lastShot }
                 .opacity(model.isRecording ? 0 : 1)
                 .disabled(model.isRecording)
             Spacer()

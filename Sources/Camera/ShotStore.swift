@@ -24,6 +24,14 @@ enum ShotStore {
         }
     }
 
+    /// Запасной путь: исходный снимок без пресета.
+    static func save(photoAt url: URL) async throws {
+        try await requestAccess()
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
+        }
+    }
+
     static func save(videoAt url: URL) async throws {
         try await requestAccess()
         try await PHPhotoLibrary.shared().performChanges {

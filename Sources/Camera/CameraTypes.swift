@@ -28,7 +28,7 @@ enum CameraError: LocalizedError {
         case .captureFailed: "Не удалось сделать снимок"
         case .processingFailed: "Не удалось обработать снимок"
         case .recordingFailed: "Не удалось записать видео"
-        case .libraryDenied: "Нет доступа к «Фото», поэтому снимок не сохранён"
+        case .libraryDenied: "Нет доступа к «Фото». Разрешите его, и снимок сохранится"
         }
     }
 }
@@ -48,11 +48,7 @@ struct CameraInfo {
     var zoom: CGFloat = 1
     /// videoZoomFactor, который соответствует привычному 1×.
     var baseZoom: CGFloat = 1
-}
-
-struct RawPhoto {
-    let data: Data
-    let preset: Preset
+    var zoomLimits: ClosedRange<CGFloat> = 1...1
 }
 
 struct Shot: Identifiable {

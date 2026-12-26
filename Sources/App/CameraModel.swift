@@ -25,21 +25,29 @@ final class CameraModel {
     private(set) var zoomOptions: [ZoomOption] = []
     private(set) var zoom: CGFloat = 1
     private(set) var baseZoom: CGFloat = 1
+    private(set) var zoomLimits: ClosedRange<CGFloat> = 1...1
     private(set) var recordingStart: Date?
     private(set) var lastShot: Shot?
     /// Растёт с каждым снимком: по нему экран «моргает».
     private(set) var shutterCount = 0
-    /// Камера перестраивается или заканчивает снимок, кнопки ждут.
+    /// Камера перестраивается, кнопки ждут.
     private(set) var isBusy = false
+    /// Снимок проявляется: накладывается пресет, собирается HDR.
+    private(set) var isDeveloping = false
+    private var capturesInFlight = 0
     var message: Message?
 
     var isRecording: Bool { recordingStart != nil }
-    var canShoot: Bool { status == .ready && !isBusy }
+    var canShoot: Bool { status == .ready && !isBusy && capturesInFlight < 3 }
+    private var canReconfigure: Bool {
+        status == .ready && !isBusy && !isRecording && capturesInFlight == 0
+    }
     var frames: FrameStore { camera.frames }
 
     @ObservationIgnored private let camera = CameraService()
     @ObservationIgnored private let processor = PhotoProcessor()
     @ObservationIgnored private var hasStarted = false
+    @ObservationIgnored private var hasWarnedAboutLens = false
     private static let presetKey = "preset"
 
     init() {
@@ -58,9 +66,13 @@ final class CameraModel {
             status = .denied
             return
         }
+        camera.onLensSmudged = { [weak self] in
+            Task { @MainActor in self?.warnAboutLens() }
+        }
         do {
             apply(try await camera.start(preset: preset))
             status = .ready
+            await developPending()
         } catch {
             status = .failed(error.localizedDescription)
         }
@@ -68,6 +80,16 @@ final class CameraModel {
 
     func appBecameActive() {
         camera.resume()
+        // В фоне графический процессор недоступен, поэтому снимки могли дождаться возвращения.
+        if status == .ready {
+            Task { await developPending() }
+        }
+    }
+
+    private func warnAboutLens() {
+        guard !hasWarnedAboutLens else { return }
+        hasWarnedAboutLens = true
+        message = Message(text: "Похоже, объектив испачкан. Протрите его, и снимки станут чётче")
     }
 
     func appWentToBackground() {
@@ -101,15 +123,25 @@ final class CameraModel {
 
     // MARK: - Настройки съёмки
 
-    func select(_ newPreset: Preset) {
-        guard newPreset != preset, !isRecording else { return }
+    func select(_ newPreset: Preset) async {
+        // Снятые кадры помнят свой пресет, поэтому в фото его можно менять, не дожидаясь их.
+        let isAllowed = mode == .photo ? status == .ready && !isBusy : canReconfigure
+        guard newPreset != preset, isAllowed else { return }
+        let previous = preset
         preset = newPreset
-        UserDefaults.standard.set(newPreset.rawValue, forKey: CameraModel.presetKey)
-        camera.select(newPreset)
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            apply(try await camera.select(newPreset))
+            UserDefaults.standard.set(newPreset.rawValue, forKey: CameraModel.presetKey)
+        } catch {
+            preset = previous
+            show(error)
+        }
     }
 
     func select(_ newMode: CaptureMode) async {
-        guard newMode != mode, canShoot, !isRecording else { return }
+        guard newMode != mode, canReconfigure else { return }
         isBusy = true
         defer { isBusy = false }
 
@@ -130,7 +162,7 @@ final class CameraModel {
     }
 
     func flipCamera() async {
-        guard canShoot, !isRecording else { return }
+        guard canReconfigure else { return }
         isBusy = true
         defer { isBusy = false }
         do {
@@ -141,8 +173,7 @@ final class CameraModel {
     }
 
     func setZoom(_ factor: CGFloat, animated: Bool) {
-        let lowest = zoomOptions.first?.factor ?? 1
-        zoom = min(max(factor, lowest), baseZoom * 10)
+        zoom = min(max(factor, zoomLimits.lowerBound), zoomLimits.upperBound)
         camera.setZoom(zoom, animated: animated)
     }
 
@@ -167,25 +198,58 @@ final class CameraModel {
 
     private func takePhoto() async {
         guard canShoot else { return }
-        isBusy = true
-        let raw: RawPhoto
+        capturesInFlight += 1
+        let background = UIApplication.shared.beginBackgroundTask()
         do {
-            raw = try await camera.capturePhoto {
+            let raw = try await camera.capturePhoto {
                 Task { @MainActor in self.shutterCount += 1 }
             }
-            isBusy = false
+            try await Task.detached { try PendingPhotos.add(raw) }.value
+            capturesInFlight -= 1
         } catch {
-            isBusy = false
+            capturesInFlight -= 1
             show(error)
-            return
         }
-        // Камера уже свободна: следующий кадр можно снимать, пока этот обрабатывается.
+        UIApplication.shared.endBackgroundTask(background)
+        await developPending()
+    }
+
+    /// Проявляет и сохраняет снимки по очереди, начиная со старых.
+    private func developPending() async {
+        guard !isDeveloping else { return }
+        isDeveloping = true
+        let background = UIApplication.shared.beginBackgroundTask()
+        defer {
+            isDeveloping = false
+            UIApplication.shared.endBackgroundTask(background)
+        }
+        while let item = PendingPhotos.oldest() {
+            do {
+                let result = try await processor.develop(item)
+                lastShot = result.shot
+                try await ShotStore.save(photo: result.data)
+                PendingPhotos.remove(item)
+            } catch CameraError.libraryDenied {
+                show(CameraError.libraryDenied)
+                return
+            } catch {
+                EventLog.add("Проявка не удалась: \(error)")
+                // Приложение свернули: снимок остаётся на диске и проявится при возвращении.
+                guard UIApplication.shared.applicationState == .active else { return }
+                guard await saveUnprocessed(item) else { return }
+            }
+        }
+    }
+
+    private func saveUnprocessed(_ item: PendingPhotos.Item) async -> Bool {
         do {
-            let result = try await processor.process(raw)
-            lastShot = result.shot
-            try await ShotStore.save(photo: result.data)
+            try await ShotStore.save(photoAt: item.url)
+            PendingPhotos.remove(item)
+            message = Message(text: "Пресет не применился, сохранён исходный снимок")
+            return true
         } catch {
             show(error)
+            return false
         }
     }
 
@@ -234,9 +298,11 @@ final class CameraModel {
         zoomOptions = info.zoomOptions
         zoom = info.zoom
         baseZoom = info.baseZoom
+        zoomLimits = info.zoomLimits
     }
 
     private func show(_ error: Error) {
+        EventLog.add("Ошибка: \(error)")
         var isLibraryDenied = false
         if case CameraError.libraryDenied = error { isLibraryDenied = true }
         message = Message(text: error.localizedDescription, offersSettings: isLibraryDenied)

@@ -15,11 +15,15 @@ struct CameraPreview: UIViewRepresentable {
         let view = MTKView(frame: .zero, device: context.coordinator.device)
         view.delegate = context.coordinator
         view.framebufferOnly = false
-        view.colorPixelFormat = .bgra8Unorm
+        // Половинная точность и EDR: света в видоискателе ярче белого, как в готовом HDR-снимке.
+        view.colorPixelFormat = .rgba16Float
         view.preferredFramesPerSecond = 60
         view.backgroundColor = .black
         view.isUserInteractionEnabled = false
-        (view.layer as? CAMetalLayer)?.colorspace = ColorSpaces.displayP3
+        if let layer = view.layer as? CAMetalLayer {
+            layer.colorspace = ColorSpaces.working
+            layer.wantsExtendedDynamicRangeContent = true
+        }
         return view
     }
 
@@ -38,9 +42,7 @@ struct CameraPreview: UIViewRepresentable {
             self.frames = frames
             self.device = device
             self.commands = commands
-            context = commands.map {
-                CIContext(mtlCommandQueue: $0, options: [.cacheIntermediates: false])
-            }
+            context = commands.map(Rendering.makeContext(queue:))
             super.init()
         }
 
@@ -61,7 +63,7 @@ struct CameraPreview: UIViewRepresentable {
                 commandBuffer: buffer,
                 mtlTextureProvider: { drawable.texture }
             )
-            target.colorSpace = ColorSpaces.displayP3
+            target.colorSpace = ColorSpaces.working
             _ = try? context.startTask(toRender: fit(frame, into: size), from: bounds, to: target, at: .zero)
             buffer.present(drawable)
             buffer.commit()

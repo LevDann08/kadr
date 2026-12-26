@@ -14,7 +14,10 @@ struct ShotReviewView: View {
             ZStack {
                 Color.black.ignoresSafeArea()
                 if let image {
-                    Image(uiImage: image).resizable().scaledToFit()
+                    Image(uiImage: image)
+                        .resizable()
+                        .allowedDynamicRange(.high)
+                        .scaledToFit()
                 } else if let player {
                     VideoPlayer(player: player)
                 } else {
@@ -37,19 +40,16 @@ struct ShotReviewView: View {
     private func load() async {
         switch shot.mode {
         case .photo:
-            // Уменьшенная копия: для экрана полный размер не нужен.
-            let full = UIImage(contentsOfFile: shot.url.path)
-            image = await full?.byPreparingThumbnail(ofSize: fittedSize(full?.size)) ?? shot.thumbnail
+            // Уменьшенная HDR-копия: для экрана все 48 Мп не нужны.
+            var configuration = UIImageReader.Configuration()
+            configuration.prefersHighDynamicRange = true
+            configuration.preferredThumbnailSize = CGSize(width: 2868, height: 2868)
+            let reader = UIImageReader(configuration: configuration)
+            image = await reader.image(contentsOf: shot.url) ?? shot.thumbnail
         case .video:
             let player = AVPlayer(url: shot.url)
             self.player = player
             player.play()
         }
-    }
-
-    private func fittedSize(_ size: CGSize?) -> CGSize {
-        guard let size, size.width > 0, size.height > 0 else { return CGSize(width: 1, height: 1) }
-        let scale = min(1, 2868 / max(size.width, size.height))
-        return CGSize(width: size.width * scale, height: size.height * scale)
     }
 }

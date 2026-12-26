@@ -2,12 +2,17 @@ import AVFoundation
 
 /// Ведёт один снимок от нажатия до готовых данных.
 final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
+    struct Output {
+        let data: Data
+        let isRAW: Bool
+    }
+
     private let onShutter: () -> Void
-    private let onFinish: (Result<Data, Error>) -> Void
-    private var data: Data?
+    private let onFinish: (Result<Output, Error>) -> Void
+    private var output: Output?
     private var failure: Error?
 
-    init(onShutter: @escaping () -> Void, onFinish: @escaping (Result<Data, Error>) -> Void) {
+    init(onShutter: @escaping () -> Void, onFinish: @escaping (Result<Output, Error>) -> Void) {
         self.onShutter = onShutter
         self.onFinish = onFinish
     }
@@ -26,8 +31,14 @@ final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
     ) {
         if let error {
             failure = error
-        } else {
-            data = photo.fileDataRepresentation()
+            return
+        }
+        let size = photo.isRawPhoto
+            ? photo.resolvedSettings.rawPhotoDimensions
+            : photo.resolvedSettings.photoDimensions
+        EventLog.add("Снимок \(size.width)×\(size.height), ProRAW: \(photo.isRawPhoto ? "да" : "нет")")
+        if let data = photo.fileDataRepresentation() {
+            self.output = Output(data: data, isRAW: photo.isRawPhoto)
         }
     }
 
@@ -36,8 +47,8 @@ final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
         didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings,
         error: Error?
     ) {
-        if let data {
-            onFinish(.success(data))
+        if let result = self.output {
+            onFinish(.success(result))
         } else {
             onFinish(.failure(error ?? failure ?? CameraError.captureFailed))
         }

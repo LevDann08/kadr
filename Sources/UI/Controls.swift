@@ -4,6 +4,7 @@ struct PresetPicker: View {
     let selected: Preset
     let isLocked: Bool
     let onSelect: (Preset) -> Void
+    let onHintHold: () -> Void
 
     var body: some View {
         VStack(spacing: 8) {
@@ -17,6 +18,7 @@ struct PresetPicker: View {
                 .foregroundStyle(.white.opacity(0.7))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
+                .onLongPressGesture(minimumDuration: 1.5, perform: onHintHold)
         }
         .padding(.horizontal, 16)
         .disabled(isLocked)
@@ -99,6 +101,7 @@ struct ShutterButton: View {
 
 struct ThumbnailButton: View {
     let shot: Shot?
+    let isDeveloping: Bool
     let action: () -> Void
 
     var body: some View {
@@ -111,11 +114,19 @@ struct ThumbnailButton: View {
                 }
             }
             .frame(width: 56, height: 56)
+            .overlay {
+                if isDeveloping {
+                    ZStack {
+                        Color.black.opacity(0.45)
+                        ProgressView().tint(.white)
+                    }
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .disabled(shot == nil)
-        .accessibilityLabel("Последний снимок")
+        .accessibilityLabel(isDeveloping ? "Снимок обрабатывается" : "Последний снимок")
     }
 }
 
