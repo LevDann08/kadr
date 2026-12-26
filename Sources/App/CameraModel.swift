@@ -60,6 +60,10 @@ final class CameraModel {
     func start() async {
         guard !hasStarted else { return }
         hasStarted = true
+        if CrashGuard.install() {
+            camera.isSafeMode = true
+            message = Message(text: "В прошлый раз камера дала сбой, поэтому сейчас включён простой режим")
+        }
         ShotStore.removeOldFiles()
 
         guard await AVCaptureDevice.requestAccess(for: .video) else {
@@ -70,10 +74,16 @@ final class CameraModel {
             Task { @MainActor in self?.warnAboutLens() }
         }
         do {
+            CrashGuard.enter()
             apply(try await camera.start(preset: preset))
             status = .ready
+            // Метка держится, пока не пройдут первые кадры с эффектами.
+            try? await Task.sleep(for: .seconds(2))
+            CrashGuard.leave()
             await developPending()
         } catch {
+            CrashGuard.leave()
+            EventLog.add("Камера не запустилась: \(error)")
             status = .failed(error.localizedDescription)
         }
     }
@@ -132,7 +142,7 @@ final class CameraModel {
         isBusy = true
         defer { isBusy = false }
         do {
-            apply(try await camera.select(newPreset))
+            apply(try await watched { try await camera.select(newPreset) })
             UserDefaults.standard.set(newPreset.rawValue, forKey: CameraModel.presetKey)
         } catch {
             preset = previous
@@ -153,7 +163,7 @@ final class CameraModel {
             }
         }
         do {
-            let info = try await camera.setMode(newMode, withAudio: hasMicrophone)
+            let info = try await watched { try await camera.setMode(newMode, withAudio: hasMicrophone) }
             mode = newMode
             apply(info)
         } catch {
@@ -166,7 +176,7 @@ final class CameraModel {
         isBusy = true
         defer { isBusy = false }
         do {
-            apply(try await camera.flipCamera())
+            apply(try await watched { try await camera.flipCamera() })
         } catch {
             show(error)
         }
@@ -201,8 +211,10 @@ final class CameraModel {
         capturesInFlight += 1
         let background = UIApplication.shared.beginBackgroundTask()
         do {
-            let raw = try await camera.capturePhoto {
-                Task { @MainActor in self.shutterCount += 1 }
+            let raw = try await watched {
+                try await camera.capturePhoto {
+                    Task { @MainActor in self.shutterCount += 1 }
+                }
             }
             try await Task.detached { try PendingPhotos.add(raw) }.value
             capturesInFlight -= 1
@@ -258,7 +270,7 @@ final class CameraModel {
         isBusy = true
         defer { isBusy = false }
         do {
-            try await camera.startRecording()
+            try await watched { try await camera.startRecording() }
             recordingStart = Date()
             UIApplication.shared.isIdleTimerDisabled = true
         } catch {
@@ -292,6 +304,13 @@ final class CameraModel {
         generator.maximumSize = CGSize(width: 240, height: 240)
         guard let frame = try? await generator.image(at: .zero) else { return nil }
         return UIImage(cgImage: frame.image)
+    }
+
+    /// Если приложение упадёт внутри work, следующий запуск об этом узнает.
+    private func watched<T>(_ work: () async throws -> T) async throws -> T {
+        CrashGuard.enter()
+        defer { CrashGuard.leave() }
+        return try await work()
     }
 
     private func apply(_ info: CameraInfo) {

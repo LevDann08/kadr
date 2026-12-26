@@ -6,7 +6,9 @@ enum Diagnostics {
     static func report() -> String {
         var lines = ["\(modelCode()), iOS \(UIDevice.current.systemVersion)", ""]
         lines.append("ЖУРНАЛ")
-        lines += EventLog.all()
+        lines.append(EventLog.currentText())
+        lines.append("ПРОШЛЫЙ ЗАПУСК")
+        lines.append(EventLog.previousText())
         for position in [AVCaptureDevice.Position.back, .front] {
             for device in cameras(position) {
                 lines += ["", "\(device.localizedName) (\(position == .back ? "сзади" : "спереди"))"]

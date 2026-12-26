@@ -13,6 +13,9 @@ final class CameraService: NSObject, @unchecked Sendable {
     }
 
     let frames = FrameStore()
+    /// Простой режим после сбоя: без ProRAW, 4K HDR, киноразмытия и проверки объектива.
+    /// Задаётся до start().
+    var isSafeMode = false
     /// Вызывается, когда камера заметила грязный объектив.
     var onLensSmudged: (() -> Void)?
 
@@ -48,6 +51,8 @@ final class CameraService: NSObject, @unchecked Sendable {
 
     func start(preset: Preset) async throws -> CameraInfo {
         try await onSession {
+            let modeName = self.isSafeMode ? "простой" : "полный"
+            EventLog.add("Эффекты GPU: \(SceneEffects.kernels.count) из 5, режим: \(modeName)")
             self.plan.preset = preset
             try self.rebuild()
             self.session.startRunning()
@@ -267,7 +272,7 @@ private extension CameraService {
     }
 
     func rebuild() throws {
-        let video = plan.mode == .video ? CaptureFormats.video(plan.position, preset: plan.preset) : nil
+        let video = plan.mode == .video && !isSafeMode ? CaptureFormats.video(plan.position, preset: plan.preset) : nil
         guard let newDevice = video?.device ?? CaptureFormats.camera(plan.position) else {
             throw CameraError.noCamera
         }
@@ -379,13 +384,13 @@ private extension CameraService {
         if let size = CaptureFormats.fullPhotoSize(of: device.activeFormat) {
             output.maxPhotoDimensions = size
         }
-        output.isAppleProRAWEnabled = output.isAppleProRAWSupported
+        output.isAppleProRAWEnabled = output.isAppleProRAWSupported && !isSafeMode
         // Следующий кадр можно снимать, пока система ещё дорабатывает предыдущий.
-        output.isResponsiveCaptureEnabled = output.isResponsiveCaptureSupported
+        output.isResponsiveCaptureEnabled = output.isResponsiveCaptureSupported && !isSafeMode
         if let connection = output.connection(with: .video) {
             disableMirroring(on: connection)
         }
-        if device.activeFormat.isCameraLensSmudgeDetectionSupported {
+        if device.activeFormat.isCameraLensSmudgeDetectionSupported, !isSafeMode {
             configure(device) {
                 device.setCameraLensSmudgeDetectionEnabled(
                     true,
