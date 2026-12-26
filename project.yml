@@ -1,0 +1,59 @@
+# Описание проекта для XcodeGen: из него на облачном Mac создаётся Kadr.xcodeproj.
+name: Kadr
+
+options:
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: ru
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+
+targets:
+  Kadr:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - Resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kadr.camera
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Кадр
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [ru]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSCameraUsageDescription: Камера нужна, чтобы снимать фото и видео.
+        NSMicrophoneUsageDescription: Микрофон нужен, чтобы записывать видео со звуком.
+        NSPhotoLibraryAddUsageDescription: Снимки и видео сохраняются в приложение «Фото».
+
+  KadrTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+      - Sources/Presets/Look.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kadr.camera.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+
+schemes:
+  Kadr:
+    build:
+      targets:
+        Kadr: all
+    test:
+      targets:
+        - KadrTests
