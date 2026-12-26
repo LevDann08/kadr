@@ -43,7 +43,7 @@ targets:
     platform: iOS
     sources:
       - Tests
-      - Sources/Presets/Look.swift
+      - Sources/Presets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kadr.camera.tests

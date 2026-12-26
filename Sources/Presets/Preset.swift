@@ -48,9 +48,37 @@ enum Preset: String, CaseIterable, Identifiable {
         self == .cinema ? 24 : 30
     }
 
+    /// Размытие фона в видео силами самой камеры, с наведением на лица.
+    var usesCinematicBlur: Bool {
+        self == .cinema
+    }
+
     /// Затемнение к краям кадра: 0 — нет.
-    var vignette: CGFloat {
+    var vignette: Float {
         self == .cinema ? 0.35 : 0
+    }
+
+    /// Тёплый ореол вокруг ярких огней, как на киноплёнке.
+    var halation: Float {
+        self == .cinema ? 0.35 : 0
+    }
+
+    /// Локальный контраст. В пасмурную погоду свет плоский, и объёма нужно больше.
+    var clarity: Float {
+        switch self {
+        case .cinema: 0.12
+        case .sun: 0.15
+        case .overcast: 0.28
+        }
+    }
+
+    /// Насколько уплотнить небо, если камера его распознала.
+    var skyDepth: Float {
+        switch self {
+        case .cinema: 0.5
+        case .sun: 1
+        case .overcast: 0.8
+        }
     }
 
     var look: Look {
@@ -87,38 +115,21 @@ extension Preset {
 
     /// Единственная точка, где пресет накладывается на картинку.
     /// Превью, фото и видео проходят через неё, поэтому выглядят одинаково.
-    func apply(to image: CIImage) -> CIImage {
-        guard let cube = Preset.cubes[self] else { return image }
-        let graded = image.applyingFilter("CIColorCubeWithColorSpace", parameters: [
-            "inputCubeDimension": Look.cubeSize,
-            "inputCubeData": cube,
-            "inputColorSpace": ColorSpaces.displayP3
-        ])
-        return addVignette(to: graded, extent: image.extent)
-    }
+    /// Света ярче белого сохраняются, маска неба есть только у готового снимка.
+    func apply(to image: CIImage, skyMatte: CIImage? = nil) -> CIImage {
+        var scene = image
+        if let skyMatte {
+            scene = SceneEffects.deepenSky(scene, matte: skyMatte, amount: skyDepth)
+        }
+        scene = SceneEffects.addClarity(scene, amount: clarity)
 
-    private func addVignette(to image: CIImage, extent: CGRect) -> CIImage {
-        guard vignette > 0 else { return image }
-        // Радиусы считаются от размера кадра: на фото и в превью виньетка одинаковая.
-        let halfDiagonal = hypot(extent.width, extent.height) / 2
-        let edge = 1 - vignette
-        let gradient = CIFilter(name: "CIRadialGradient", parameters: [
-            "inputCenter": CIVector(x: extent.midX, y: extent.midY),
-            "inputRadius0": halfDiagonal * 0.45,
-            "inputRadius1": halfDiagonal,
-            "inputColor0": CIColor(red: 1, green: 1, blue: 1),
-            "inputColor1": CIColor(red: edge, green: edge, blue: edge)
-        ])?.outputImage
-        guard let gradient else { return image }
-        return image
-            .applyingFilter("CIMultiplyCompositing", parameters: [
-                kCIInputBackgroundImageKey: gradient.cropped(to: extent)
+        guard let cube = Preset.cubes[self] else { return scene }
+        let graded = (SceneEffects.normalized(scene) ?? scene)
+            .applyingFilter("CIColorCubeWithColorSpace", parameters: [
+                "inputCubeDimension": Look.cubeSize,
+                "inputCubeData": cube,
+                "inputColorSpace": ColorSpaces.displayP3
             ])
-            .cropped(to: extent)
+        return SceneEffects.finish(graded, original: scene, halation: halation, vignette: vignette) ?? graded
     }
-}
-
-enum ColorSpaces {
-    static let displayP3 = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
-    static let video = CGColorSpace(name: CGColorSpace.itur_709) ?? CGColorSpaceCreateDeviceRGB()
 }
