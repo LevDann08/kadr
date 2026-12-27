@@ -29,15 +29,19 @@ enum SceneEffects {
     ) -> CIImage? {
         let extent = original.extent
         var glow = original
-        if halation > 0, let lights = run("kadrLights", on: original, [original]) {
+        if halation > 0, let lights = run("kadrLights", on: original, [original, lightLimit]) {
             glow = softened(lights, radius: 0.018)
         }
         let halfDiagonal = Float(hypot(extent.width, extent.height) / 2)
         return run("kadrFinish", on: original, [
-            graded, original, glow, halation, vignette,
+            graded, original, glow, halation, lightLimit, vignette,
             Float(extent.midX), Float(extent.midY), halfDiagonal
         ])
     }
+
+    /// Предел яркости для ореола. Отдельный аргумент обязателен: у kadrLights и kadrNormalize
+    /// один и тот же вход, и без различия в аргументах Core Image подставлял один вместо другого.
+    private static let lightLimit: Float = 4
 
     // MARK: - Вспомогательное
 
@@ -92,8 +96,8 @@ enum SceneEffects {
         return max(c.r, max(c.g, c.b));
     }
 
-    static inline float3 kadrLight(float3 c) {
-        return min(c, float3(4.0)) * smoothstep(0.85, 1.15, kadrPeak(c));
+    static inline float3 kadrLight(float3 c, float limit) {
+        return min(c, float3(limit)) * smoothstep(0.85, 1.15, kadrPeak(c));
     }
 
     [[ stitchable ]] float4 kadrClarity(coreimage::sample_t s, coreimage::sample_t around, float amount) {
@@ -114,16 +118,16 @@ enum SceneEffects {
         return float4(s.rgb / max(1.0, kadrPeak(s.rgb)), s.a);
     }
 
-    [[ stitchable ]] float4 kadrLights(coreimage::sample_t s) {
-        return float4(kadrLight(s.rgb), 1.0);
+    [[ stitchable ]] float4 kadrLights(coreimage::sample_t s, float limit) {
+        return float4(kadrLight(s.rgb, limit), 1.0);
     }
 
     [[ stitchable ]] float4 kadrFinish(coreimage::sample_t graded, coreimage::sample_t original,
-                                       coreimage::sample_t glow, float halation, float vignette,
+                                       coreimage::sample_t glow, float halation, float limit, float vignette,
                                        float centerX, float centerY, float halfDiagonal,
                                        coreimage::destination dest) {
         float3 c = graded.rgb * max(1.0, kadrPeak(original.rgb));
-        float spill = max(kadrLuma(glow.rgb) - kadrLuma(kadrLight(original.rgb)), 0.0);
+        float spill = max(kadrLuma(glow.rgb) - kadrLuma(kadrLight(original.rgb, limit)), 0.0);
         c += float3(1.0, 0.40, 0.14) * spill * halation;
         float d = distance(dest.coord(), float2(centerX, centerY)) / halfDiagonal;
         c *= 1.0 - vignette * smoothstep(0.45, 1.0, d);

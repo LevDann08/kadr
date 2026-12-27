@@ -32,6 +32,34 @@ final class PresetRenderTests: XCTestCase {
         }
     }
 
+    /// Готовая картинка в центре кадра совпадает с формулой пресета: эффекты не портят цвет.
+    func testRenderedColorMatchesLook() {
+        let colors: [SIMD3<Float>] = [
+            SIMD3(0.1, 0.1, 0.1), SIMD3(0.3, 0.3, 0.3), SIMD3(0.5, 0.5, 0.5), SIMD3(0.8, 0.8, 0.8),
+            SIMD3(0.8, 0.6, 0.5), SIMD3(0.4, 0.6, 0.8)
+        ]
+        for preset in Preset.allCases {
+            for color in colors {
+                let expected = preset.look.apply(to: color)
+                let result = pixel(of: preset.apply(to: solid(color)), in: ColorSpaces.displayP3)
+                let name = "\(preset.rawValue) \(color)"
+                XCTAssertEqual(result.x, expected.x, accuracy: 0.02, name)
+                XCTAssertEqual(result.y, expected.y, accuracy: 0.02, name)
+                XCTAssertEqual(result.z, expected.z, accuracy: 0.02, name)
+            }
+        }
+    }
+
+    /// Виньетка только намечена: угол темнее центра, но не проваливается.
+    func testCornersStayVisible() {
+        for preset in Preset.allCases {
+            let image = preset.apply(to: solid(0.2))
+            let ratio = pixel(of: image, x: 0, y: 0).y / pixel(of: image).y
+            XCTAssertGreaterThan(ratio, 0.78, preset.rawValue)
+            XCTAssertLessThan(ratio, 1.02, preset.rawValue)
+        }
+    }
+
     func testPresetsAreDifferent() {
         let results = Preset.allCases.map { pixel(of: $0.apply(to: solid(0.18))) }
         XCTAssertNotEqual(results[0], results[1])
@@ -50,15 +78,29 @@ final class PresetRenderTests: XCTestCase {
         return CIImage(color: color ?? .gray).cropped(to: frame)
     }
 
-    private func pixel(of image: CIImage) -> SIMD4<Float> {
+    /// Цвет задан так же, как в Look: Display P3 с обычной гаммой.
+    private func solid(_ value: SIMD3<Float>) -> CIImage {
+        let color = CIColor(
+            red: CGFloat(value.x), green: CGFloat(value.y), blue: CGFloat(value.z),
+            colorSpace: ColorSpaces.displayP3
+        )
+        return CIImage(color: color ?? .gray).cropped(to: frame)
+    }
+
+    private func pixel(
+        of image: CIImage,
+        x: CGFloat = 32,
+        y: CGFloat = 24,
+        in space: CGColorSpace = ColorSpaces.working
+    ) -> SIMD4<Float> {
         var value = SIMD4<Float>(repeating: 0)
         context.render(
             image,
             toBitmap: &value,
             rowBytes: MemoryLayout<SIMD4<Float>>.size,
-            bounds: CGRect(x: 32, y: 24, width: 1, height: 1),
+            bounds: CGRect(x: x, y: y, width: 1, height: 1),
             format: .RGBAf,
-            colorSpace: ColorSpaces.working
+            colorSpace: space
         )
         return value
     }
