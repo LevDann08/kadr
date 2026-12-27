@@ -72,8 +72,15 @@ jobs:
           xcodegen generate
       - name: Запустить тесты
         run: |
+          set -o pipefail
           xcodebuild test \
             -project Kadr.xcodeproj \
             -scheme Kadr \
             -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log
+
+      - name: Показать упавшие тесты
+        if: failure()
+        run: |
+          grep -E 'error:|Testing failed|Failing tests|failed \(|crashed|Restarting after|Timed out|Unable to' test.log \
+            | sort -u | head -10 | cut -c1-400 | sed 's/^/::error::/' || true
