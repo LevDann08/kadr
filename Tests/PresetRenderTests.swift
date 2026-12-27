@@ -24,6 +24,14 @@ final class PresetRenderTests: XCTestCase {
         }
     }
 
+    /// В комнате пресет не должен делать снимок темнее, чем у обычной камеры.
+    func testMidtonesStayBright() {
+        for preset in Preset.allCases {
+            let center = pixel(of: preset.apply(to: solid(0.2)))
+            XCTAssertGreaterThan(center.y, 0.19, "Темнит: \(preset.rawValue)")
+        }
+    }
+
     func testPresetsAreDifferent() {
         let results = Preset.allCases.map { pixel(of: $0.apply(to: solid(0.18))) }
         XCTAssertNotEqual(results[0], results[1])

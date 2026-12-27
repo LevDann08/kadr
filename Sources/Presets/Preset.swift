@@ -37,7 +37,7 @@ enum Preset: String, CaseIterable, Identifiable {
     /// Поправка к автоматической экспозиции камеры, в ступенях.
     var exposureBias: Float {
         switch self {
-        case .cinema: -0.3
+        case .cinema: 0
         case .sun: -0.5
         case .overcast: 0.3
         }
@@ -55,7 +55,7 @@ enum Preset: String, CaseIterable, Identifiable {
 
     /// Затемнение к краям кадра: 0 — нет.
     var vignette: Float {
-        self == .cinema ? 0.35 : 0
+        self == .cinema ? 0.18 : 0
     }
 
     /// Тёплый ореол вокруг ярких огней, как на киноплёнке.
@@ -85,8 +85,8 @@ enum Preset: String, CaseIterable, Identifiable {
         switch self {
         case .cinema:
             Look(
-                warmth: 0.02, shadowLift: 0.03, highlightRolloff: 0.2, contrast: 0.4,
-                fade: 0.02, saturation: -0.1, vibrance: 0.05,
+                warmth: 0.02, shadowLift: 0.12, highlightRolloff: 0.05, contrast: 0.4,
+                fade: 0.015, saturation: -0.06, vibrance: 0.05,
                 shadowTint: SIMD3<Float>(-0.02, 0.01, 0.03),
                 highlightTint: SIMD3<Float>(0.03, 0.006, -0.03)
             )

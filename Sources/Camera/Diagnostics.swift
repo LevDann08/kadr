@@ -4,7 +4,8 @@ import UIKit
 /// Отчёт о том, что камеры этого телефона умеют на самом деле, и журнал последних событий.
 enum Diagnostics {
     static func report() -> String {
-        var lines = ["\(modelCode()), iOS \(UIDevice.current.systemVersion)", ""]
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        var lines = ["Кадр \(version), \(modelCode()), iOS \(UIDevice.current.systemVersion)", ""]
         lines.append("ЖУРНАЛ")
         lines.append(EventLog.currentText())
         lines.append("ПРОШЛЫЙ ЗАПУСК")
